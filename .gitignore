@@ -70,3 +70,25 @@ temp_*.png
 # OS
 Thumbs.db
 .DS_Store
+
+# Large Model Files (use Git LFS or download separately)
+*.pth
+*.onnx
+*.pb
+*.h5
+*.safetensors
+*.bin
+backend/app/models/
+backend/models/
+*.weights
+*.pt
+
+# Large cache directories
+backend/models_cache/
+backend/.venv/
+frontend/.vite/
+frontend/node_modules/
+
+# Logs
+*.log
+logs/
