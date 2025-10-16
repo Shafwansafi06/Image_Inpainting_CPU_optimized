@@ -29,16 +29,16 @@ print("=" * 50)
 try:
     import google.generativeai as genai
     print("✓ google-generativeai package: Installed")
-    
+
     if gemini_key:
         try:
-            genai.configure(api_key=gemini_key)
-            model = genai.GenerativeModel('gemini-1.5-flash')
+            genai.configure(api_key=gemini_key)  # type: ignore
+            model = genai.GenerativeModel('gemini-1.5-flash')  # type: ignore
             print("✓ Gemini API: Successfully configured")
             print("✓ Model: gemini-1.5-flash ready")
         except Exception as e:
             print(f"✗ Gemini API configuration failed: {e}")
-    
+
 except ImportError:
     print("✗ google-generativeai package: Not installed")
     print("  Install with: pip install google-generativeai")

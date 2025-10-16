@@ -2,13 +2,13 @@
 Advanced FastAPI backend with SAM, Gemini, and LaMa integration
 """
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
-from fastapi.responses import StreamingResponse, JSONResponse
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 import cv2
 import numpy as np
 import io
 import time
-from typing import Optional, List
+from typing import Optional
 import json
 import os
 from dotenv import load_dotenv
@@ -66,7 +66,7 @@ async def root():
         "features": {
             "sam_segmentation": sam_segmenter.predictor is not None,
             "gemini_ai": gemini_ai.model is not None,
-            "lama_inpainting": lama_inpainter.session is not None,
+            "lama_inpainting": hasattr(lama_inpainter, 'session') and lama_inpainter.session is not None,  # type: ignore
             "opencv_fallback": True
         }
     }
@@ -83,7 +83,7 @@ async def inpaint_advanced(
 ):
     """
     Advanced inpainting with AI-powered mask generation
-    
+
     Pipeline:
     1. User provides: image + (click points OR text prompt OR manual mask)
     2. If click points: Use SAM to segment object
@@ -91,7 +91,7 @@ async def inpaint_advanced(
     4. Combine and refine masks
     5. Inpaint with LaMa (or OpenCV fallback)
     6. Apply Poisson blending for seamless results
-    
+
     Args:
         image: Input image
         mask: Optional manual mask
@@ -103,19 +103,19 @@ async def inpaint_advanced(
     """
     try:
         start_time = time.time()
-        
+
         # Read image
         image_bytes = await image.read()
         img_array = np.frombuffer(image_bytes, np.uint8)
         img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
-        
+
         if img is None:
             raise HTTPException(status_code=400, detail="Invalid image file")
-        
+
         # Initialize final mask
         final_mask = None
         mask_source = "none"
-        
+
         # STEP A: Process click points with SAM
         if click_points:
             try:
@@ -127,16 +127,16 @@ async def inpaint_advanced(
                     print(f"✓ SAM mask from {len(points)} points")
             except Exception as e:
                 print(f"SAM segmentation failed: {e}")
-        
+
         # STEP B: Process text prompt with Gemini
         if text_prompt and text_prompt.strip():
             try:
                 # Get Gemini instructions
                 instructions = gemini_ai.get_mask_instructions(img, text_prompt)
-                
+
                 # Create mask from instructions
                 gemini_mask = create_mask_from_instructions(img, instructions)
-                
+
                 # Combine with SAM mask if exists
                 if final_mask is not None:
                     final_mask = combine_masks([final_mask, gemini_mask], operation="union")
@@ -144,18 +144,18 @@ async def inpaint_advanced(
                 else:
                     final_mask = gemini_mask
                     mask_source = "gemini_text"
-                
+
                 print(f"✓ Gemini mask: {instructions.get('target', 'unknown')}")
-                
+
             except Exception as e:
                 print(f"Gemini processing failed: {e}")
-        
+
         # STEP C: Use manual mask if provided and no AI mask
         if final_mask is None and mask:
             mask_bytes = await mask.read()
             mask_array = np.frombuffer(mask_bytes, np.uint8)
             manual_mask = cv2.imdecode(mask_array, cv2.IMREAD_GRAYSCALE)
-            
+
             if manual_mask is not None:
                 # Resize if needed
                 if manual_mask.shape[:2] != img.shape[:2]:
@@ -167,21 +167,21 @@ async def inpaint_advanced(
                 final_mask = manual_mask
                 mask_source = "manual"
                 print("✓ Using manual mask")
-        
+
         # Validate mask
         if final_mask is None:
             raise HTTPException(
                 status_code=400,
                 detail="No mask provided. Use click_points, text_prompt, or upload a mask."
             )
-        
+
         # STEP C (continued): Expand mask if requested
         if expand_pixels > 0:
             final_mask = expand_mask(final_mask, expand_pixels)
             print(f"✓ Expanded mask by {expand_pixels}px")
-        
+
         # STEP D: Perform inpainting
-        if use_lama and lama_inpainter.session is not None:
+        if use_lama and hasattr(lama_inpainter, 'session') and lama_inpainter.session is not None:  # type: ignore
             # Use LaMa for high-quality inpainting
             result = lama_inpainter.inpaint(img, final_mask, use_poisson=use_poisson)
             inpaint_method = "lama"
@@ -190,23 +190,23 @@ async def inpaint_advanced(
             # Fallback to OpenCV
             result = fallback_engine.inpaint_telea(img, final_mask, radius=7)
             inpaint_method = "opencv_telea"
-            
+
             # STEP E: Apply Poisson blending for fallback
             if use_poisson:
                 result = poisson_blend(img, result, final_mask)
-            
+
             print("✓ OpenCV inpainting complete")
-        
+
         # Optional enhancement
         result = enhance_result(result, final_mask)
-        
+
         # Encode result
         success, buffer = cv2.imencode('.png', result)
         if not success:
             raise HTTPException(status_code=500, detail="Failed to encode result")
-        
+
         processing_time = time.time() - start_time
-        
+
         # Return with metadata
         return StreamingResponse(
             io.BytesIO(buffer.tobytes()),
@@ -218,7 +218,7 @@ async def inpaint_advanced(
                 "X-Poisson-Blend": str(use_poisson)
             }
         )
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -228,7 +228,7 @@ async def inpaint_advanced(
 async def analyze_image(image: UploadFile = File(...)):
     """
     Analyze image with Gemini AI
-    
+
     Returns image description and suggestions
     """
     try:
@@ -236,19 +236,19 @@ async def analyze_image(image: UploadFile = File(...)):
         image_bytes = await image.read()
         img_array = np.frombuffer(image_bytes, np.uint8)
         img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
-        
+
         if img is None:
             raise HTTPException(status_code=400, detail="Invalid image")
-        
+
         # Analyze with Gemini
         description = gemini_ai.analyze_image(img)
-        
+
         return {
             "description": description,
             "size": {"width": img.shape[1], "height": img.shape[0]},
             "channels": img.shape[2] if len(img.shape) > 2 else 1
         }
-        
+
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -259,7 +259,7 @@ async def segment_object(
 ):
     """
     Segment object using SAM from click points
-    
+
     Returns binary mask as image
     """
     try:
@@ -267,26 +267,26 @@ async def segment_object(
         image_bytes = await image.read()
         img_array = np.frombuffer(image_bytes, np.uint8)
         img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
-        
+
         if img is None:
             raise HTTPException(status_code=400, detail="Invalid image")
-        
+
         # Parse points
         point_list = json.loads(points)
-        
+
         # Segment with SAM
         mask = sam_segmenter.segment_from_points(img, point_list)
-        
+
         # Encode mask
         success, buffer = cv2.imencode('.png', mask)
         if not success:
             raise HTTPException(status_code=500, detail="Failed to encode mask")
-        
+
         return StreamingResponse(
             io.BytesIO(buffer.tobytes()),
             media_type="image/png"
         )
-        
+
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -303,8 +303,8 @@ async def models_status():
             "model": "gemini-1.5-flash" if gemini_ai.model else None
         },
         "lama": {
-            "available": lama_inpainter.session is not None,
-            "input_size": lama_inpainter.input_size if lama_inpainter.session else None
+            "available": hasattr(lama_inpainter, 'session') and lama_inpainter.session is not None,  # type: ignore
+            "input_size": getattr(lama_inpainter, 'input_size', None) if hasattr(lama_inpainter, 'session') and lama_inpainter.session else None  # type: ignore
         },
         "opencv_fallback": {
             "available": True,

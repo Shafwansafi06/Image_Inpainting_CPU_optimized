@@ -3,7 +3,7 @@ FastAPI backend for RePaintAI
 CPU-optimized image inpainting service
 """
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
-from fastapi.responses import StreamingResponse, JSONResponse
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
@@ -12,11 +12,9 @@ import cv2
 import numpy as np
 import io
 import time
-import logging
-from typing import Optional
 from .inpaint_engine import (
-    InpaintEngine, 
-    resize_for_performance, 
+    InpaintEngine,
+    resize_for_performance,
     upscale_result
 )
 from .security_patches import (
@@ -40,7 +38,7 @@ app = FastAPI(
 # Initialize rate limiter
 limiter = Limiter(key_func=get_remote_address)
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore
 
 # Secure CORS middleware
 cors_config = get_secure_cors_config()
@@ -84,7 +82,7 @@ async def inpaint_image(
 ):
     """
     Inpaint an image based on the provided mask
-    
+
     - **image**: Original image file (PNG, JPG, etc.)
     - **mask**: Binary mask where white pixels indicate areas to inpaint
     - **algorithm**: Inpainting algorithm (telea, navier-stokes, onnx)
@@ -96,47 +94,47 @@ async def inpaint_image(
         # Validate uploads first
         await validate_upload(image)
         await validate_upload(mask)
-        
+
         start_time = time.time()
-        
+
         with managed_image_processing():
             # Read uploaded files
             image_bytes = await image.read()
             mask_bytes = await mask.read()
-            
+
             # Decode images
             img_array = np.frombuffer(image_bytes, np.uint8)
             img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
-            
+
             mask_array = np.frombuffer(mask_bytes, np.uint8)
             mask_img = cv2.imdecode(mask_array, cv2.IMREAD_GRAYSCALE)
-            
+
             if img is None or mask_img is None:
                 raise HTTPException(
-                    status_code=400, 
+                    status_code=400,
                     detail="Invalid image or mask file"
                 )
-            
+
             # Validate dimensions
             validate_image_dimensions(img)
             validate_image_dimensions(mask_img)
-        
+
             # Validate dimensions match
             if img.shape[:2] != mask_img.shape[:2]:
                 # Resize mask to match image
                 mask_img = cv2.resize(
-                    mask_img, 
-                    (img.shape[1], img.shape[0]), 
+                    mask_img,
+                    (img.shape[1], img.shape[0]),
                     interpolation=cv2.INTER_NEAREST
                 )
-            
+
             # Optional: resize for performance
             original_size = None
             if resize:
                 img, mask_img, original_size = resize_for_performance(
                     img, mask_img, max_dimension=1024
                 )
-            
+
             # Perform inpainting
             logger.info(f"Starting inpainting with {algorithm}, radius={radius}")
             result = engine.inpaint(
@@ -146,25 +144,25 @@ async def inpaint_image(
                 radius=radius,
                 enhance=enhance
             )
-            
+
             # Upscale if resized
             if original_size and original_size != (img.shape[1], img.shape[0]):
                 result = upscale_result(result, original_size)
-            
+
             # Encode result as PNG
             success, buffer = cv2.imencode('.png', result)
             if not success:
                 raise HTTPException(
-                    status_code=500, 
+                    status_code=500,
                     detail="Failed to encode result image"
                 )
-            
+
             processing_time = time.time() - start_time
             logger.info(f"✓ Inpainting completed in {processing_time:.2f}s")
-            
+
             # Clean up large objects
             del img, mask_img, result, img_array, mask_array, image_bytes, mask_bytes
-            
+
             # Return image with metadata in headers
             return StreamingResponse(
                 io.BytesIO(buffer.tobytes()),
@@ -175,7 +173,7 @@ async def inpaint_image(
                     "X-Original-Size": f"{original_size[0]}x{original_size[1]}" if original_size else "unchanged"
                 }
             )
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -200,45 +198,45 @@ async def preview_mask(
         # Validate uploads
         await validate_upload(image)
         await validate_upload(mask)
-        
+
         # Read files
         image_bytes = await image.read()
         mask_bytes = await mask.read()
-        
+
         img_array = np.frombuffer(image_bytes, np.uint8)
         img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
-        
+
         mask_array = np.frombuffer(mask_bytes, np.uint8)
         mask_img = cv2.imdecode(mask_array, cv2.IMREAD_GRAYSCALE)
-        
+
         if img is None or mask_img is None:
             raise HTTPException(status_code=400, detail="Invalid files")
-        
+
         # Resize mask if needed
         if img.shape[:2] != mask_img.shape[:2]:
             mask_img = cv2.resize(
-                mask_img, 
-                (img.shape[1], img.shape[0]), 
+                mask_img,
+                (img.shape[1], img.shape[0]),
                 interpolation=cv2.INTER_NEAREST
             )
-        
+
         # Create colored overlay (red for mask region)
         overlay = img.copy()
         overlay[mask_img > 127] = [0, 0, 255]  # Red in BGR
-        
+
         # Blend with original
         preview = cv2.addWeighted(img, 0.6, overlay, 0.4, 0)
-        
+
         # Encode
         success, buffer = cv2.imencode('.png', preview)
         if not success:
             raise HTTPException(status_code=500, detail="Encoding failed")
-        
+
         return StreamingResponse(
             io.BytesIO(buffer.tobytes()),
             media_type="image/png"
         )
-        
+
     except HTTPException:
         raise
     except Exception as e:

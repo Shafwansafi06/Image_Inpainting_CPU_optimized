@@ -1,0 +1,32 @@
+{
+  "include": [
+    "backend/app",
+    "backend/test_env.py",
+    "test_backend.py"
+  ],
+  "exclude": [
+    "**/__pycache__",
+    "backend/.venv",
+    "frontend/node_modules",
+    ".git"
+  ],
+  "venvPath": "backend",
+  "venv": ".venv",
+  "pythonVersion": "3.13",
+  "pythonPlatform": "Linux",
+  "typeCheckingMode": "basic",
+  "reportMissingImports": "warning",
+  "reportMissingTypeStubs": false,
+  "reportUnusedImport": "warning",
+  "reportUnusedVariable": "warning",
+  "executionEnvironments": [
+    {
+      "root": "backend",
+      "pythonVersion": "3.13",
+      "pythonPlatform": "Linux",
+      "extraPaths": [
+        "backend/.venv/lib/python3.13/site-packages"
+      ]
+    }
+  ]
+}
